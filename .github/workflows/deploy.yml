@@ -40,6 +40,8 @@ jobs:
         with:
           ref: ${{ inputs.revision }}
 
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
       - uses: evil8io/drover-login-action@d2268411628b0f8e18c498ee5ba6562243b8287c # v0.3.1
         with:
           openbao-url: ${{ vars.OPENBAO_URL }}
