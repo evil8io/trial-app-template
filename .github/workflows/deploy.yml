@@ -1,0 +1,100 @@
+name: deploy
+
+# preview.yml and production.yml call this workflow.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: The name of the namespace, of the Helm release, and of the host.
+        type: string
+        required: true
+      environment:
+        description: The value of deployment.environment.name.
+        type: string
+        required: true
+      statement:
+        description: The name of the statement in the trust policy of the Rancher project.
+        type: string
+        required: true
+      ref_name:
+        description: The branch of the build, for vcs.ref.head.name.
+        type: string
+        required: true
+      revision:
+        description: The commit of the build, for vcs.ref.head.revision.
+        type: string
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NAME: ${{ inputs.name }}
+      HOST: ${{ inputs.name }}.${{ vars.APP_DOMAIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision }}
+
+      - uses: evil8io/drover-login-action@d2268411628b0f8e18c498ee5ba6562243b8287c # v0.3.1
+        with:
+          openbao-url: ${{ vars.OPENBAO_URL }}
+          rancher-url: ${{ vars.RANCHER_URL }}
+          cluster: ${{ vars.RANCHER_CLUSTER }}
+          project: ${{ vars.RANCHER_PROJECT }}
+          role: project-owner
+          statement: ${{ inputs.statement }}
+          namespace: ${{ inputs.name }}
+
+      # The token cannot read a namespace that is not in the project yet, so the step
+      # creates the namespace and accepts AlreadyExists.
+      - name: Create the namespace
+        run: |
+          if output=$(kubectl create namespace "$NAME" 2>&1); then
+            echo "$output"
+          else
+            grep -q AlreadyExists <<<"$output" || { echo "$output" >&2; exit 1; }
+            echo "The namespace $NAME exists."
+          fi
+
+      # drover gives the token its rights some seconds after the namespace is created.
+      - name: Wait for the rights in the namespace
+        run: |
+          for _ in $(seq 1 30); do
+            kubectl auth can-i list secrets --namespace "$NAME" --quiet && exit 0
+            sleep 2
+          done
+          echo "::error::The token cannot list secrets in the namespace $NAME after 30 tries."
+          exit 1
+
+      # --set-literal, because a branch name can contain a comma or a dot.
+      - name: Install the chart
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          REF_NAME: ${{ inputs.ref_name }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          helm upgrade --install "$NAME" ./chart --namespace "$NAME" \
+            --set-literal "host=$HOST" \
+            --set-literal "environment=$ENVIRONMENT" \
+            --set-literal "vcs.repositoryUrl=$REPOSITORY_URL" \
+            --set-literal "vcs.refName=$REF_NAME" \
+            --set-literal "vcs.revision=$REVISION" \
+            --wait --timeout 5m
+
+      - name: Check the URL
+        run: |
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 10 --output /dev/null "https://$HOST/"; then
+              echo "The app is at https://$HOST" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::https://$HOST/ did not return a success response in 30 tries."
+          exit 1

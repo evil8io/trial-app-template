@@ -1,0 +1,27 @@
+name: production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.RANCHER_PROJECT != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      name: ${{ github.event.repository.name }}
+      environment: production
+      statement: production
+      ref_name: ${{ github.ref_name }}
+      revision: ${{ github.sha }}
