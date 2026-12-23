@@ -1,7 +1,5 @@
 name: preview
 
-# GitHub does not run this workflow for a pull request with a merge conflict, or with [skip ci] in
-# its last commit message. When you close such a pull request, delete the namespace by hand.
 on:
   pull_request:
     types:

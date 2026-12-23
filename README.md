@@ -14,8 +14,6 @@ With this repository, you deploy a small web app to a Kubernetes cluster. You ca
 
 In a new repository, the production app does not exist yet. Run the workflow `production` to create it.
 
-GitHub does not start the workflow for a pull request with a merge conflict, or with `[skip ci]` in its last commit message. If you close such a pull request, delete the namespace `<repository>-pr-<number>` in Rancher.
-
 ## Example
 
 1. Create a branch.
