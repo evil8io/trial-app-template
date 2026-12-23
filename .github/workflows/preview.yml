@@ -1,7 +1,7 @@
 name: preview
 
-# GitHub does not run this workflow for a pull request with a merge conflict. When you close such a
-# pull request, delete the namespace of its preview by hand.
+# GitHub does not run this workflow for a pull request with a merge conflict, or with [skip ci] in
+# its last commit message. When you close such a pull request, delete the namespace by hand.
 on:
   pull_request:
     types:
@@ -73,4 +73,9 @@ jobs:
           statement: preview
 
       - name: Delete the namespace
-        run: kubectl delete namespace "$NAME" --ignore-not-found --wait --timeout=5m
+        run: |
+          if [ "$(kubectl auth can-i delete "namespace/$NAME" 2>/dev/null)" = no ]; then
+            echo "The project does not contain the namespace $NAME."
+            exit 0
+          fi
+          kubectl delete namespace "$NAME" --ignore-not-found --wait --timeout=5m
