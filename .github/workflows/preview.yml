@@ -45,6 +45,8 @@ jobs:
 
   comment:
     needs: deploy
+    # Also after a failure on one cluster, because the preview on the other cluster has a URL.
+    if: ${{ !cancelled() && needs.deploy.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -56,10 +58,15 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           NAME: ${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}
           CLUSTERS: ${{ vars.CLUSTERS }}
+          RESULT: ${{ needs.deploy.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           urls=$(jq -r --arg name "$NAME" '.[] | "- \(.name): https://\($name).\(.domain)"' <<<"$CLUSTERS")
-          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none \
-            --body "The preview is at these URLs:"$'\n\n'"$urls"
+          body="The preview is at these URLs:"$'\n\n'"$urls"
+          if [ "$RESULT" != success ]; then
+            body+=$'\n\n'"The deployment to at least one cluster failed. See the [workflow run]($RUN_URL)."
+          fi
+          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "$body"
 
   teardown:
     name: teardown (${{ matrix.cluster.name }})
