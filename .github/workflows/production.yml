@@ -14,13 +14,23 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && vars.RANCHER_PROJECT != ''
+    name: ${{ matrix.cluster.name }}
+    if: github.ref == 'refs/heads/main' && vars.CLUSTERS != ''
+    # Each cluster gets the app, also when the job of another cluster fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: ${{ fromJSON(vars.CLUSTERS) }}
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       name: ${{ github.event.repository.name }}
+      cluster: ${{ matrix.cluster.name }}
+      domain: ${{ matrix.cluster.domain }}
+      rancher_cluster: ${{ matrix.cluster.rancher_cluster }}
+      rancher_project: ${{ matrix.cluster.rancher_project }}
       environment: production
       statement: production
       ref_name: ${{ github.ref_name }}

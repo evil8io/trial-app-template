@@ -18,16 +18,26 @@ concurrency:
 jobs:
   # Both jobs skip a pull request from a fork, because GitHub gives its workflow a read-only token.
   deploy:
+    name: deploy (${{ matrix.cluster.name }})
     if: >-
       github.event.action != 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && vars.RANCHER_PROJECT != ''
+      && vars.CLUSTERS != ''
+    # Each cluster gets the app, also when the job of another cluster fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: ${{ fromJSON(vars.CLUSTERS) }}
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       name: ${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}
+      cluster: ${{ matrix.cluster.name }}
+      domain: ${{ matrix.cluster.domain }}
+      rancher_cluster: ${{ matrix.cluster.rancher_cluster }}
+      rancher_project: ${{ matrix.cluster.rancher_project }}
       environment: preview
       statement: preview
       ref_name: ${{ github.head_ref }}
@@ -40,20 +50,27 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - name: Write the URL to the pull request
+      - name: Write the URLs to the pull request
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-          URL: https://${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}.${{ vars.APP_DOMAIN }}
+          NAME: ${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}
+          CLUSTERS: ${{ vars.CLUSTERS }}
         run: |
+          urls=$(jq -r --arg name "$NAME" '.[] | "- \(.name): https://\($name).\(.domain)"' <<<"$CLUSTERS")
           gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none \
-            --body "The preview is at $URL"
+            --body "The preview is at these URLs:"$'\n\n'"$urls"
 
   teardown:
+    name: teardown (${{ matrix.cluster.name }})
     if: >-
       github.event.action == 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && vars.RANCHER_PROJECT != ''
+      && vars.CLUSTERS != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: ${{ fromJSON(vars.CLUSTERS) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -72,8 +89,8 @@ jobs:
         with:
           openbao-url: ${{ vars.OPENBAO_URL }}
           rancher-url: ${{ vars.RANCHER_URL }}
-          cluster: ${{ vars.RANCHER_CLUSTER }}
-          project: ${{ vars.RANCHER_PROJECT }}
+          cluster: ${{ matrix.cluster.rancher_cluster }}
+          project: ${{ matrix.cluster.rancher_project }}
           role: project-owner
           statement: preview
 
